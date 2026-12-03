@@ -252,10 +252,18 @@ const UN = p => (p && p.unidad) || 'HH';
 const uid = () => Math.random().toString(36).slice(2, 9);
 
 /* ---------- estado ---------- */
-let db = null, coll = null, readOnly = false, local = false;
+const SERVER_MODE = true;
+const DATA_URL = 'datos';
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.getRegistrations().then(registrations => registrations.forEach(registration => {
+    const activeScript = registration.active && new URL(registration.active.scriptURL).pathname.toLowerCase();
+    if (activeScript && activeScript.includes('/curva-s') && activeScript.endsWith('/sw.js')) registration.unregister();
+  })).catch(() => {});
+}
+let db = null, coll = null, readOnly = SERVER_MODE, local = false;
 const LKEY = 'cs.proyectos';
-const lread = () => { try { return JSON.parse(localStorage.getItem(LKEY) || 'null'); } catch (e) { return null; } };
-const lwrite = o => { localStorage.setItem(LKEY, JSON.stringify(o)); };
+const lread = () => { if (SERVER_MODE) return null; try { return JSON.parse(localStorage.getItem(LKEY) || 'null'); } catch (e) { return null; } };
+const lwrite = o => { if (SERVER_MODE) return; localStorage.setItem(LKEY, JSON.stringify(o)); };
 const wantRO = /[?&](lectura|ver)\b/.test(location.search);
 const onlyProj = new URLSearchParams(location.search).get('proyecto');
 const vistaAtr = new URLSearchParams(location.search).get('vista') === 'atrasos';
@@ -264,7 +272,7 @@ const wdays = (a, b) => { let n = 0; for (let d = Math.ceil(a); d < Math.ceil(b)
 const focoQ = (new URLSearchParams(location.search).get('foco') || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const norm = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const S = { projects: {}, order: [], cur: null, view: 'informe', cutSel: null, draft: null, dirty: false, loading: true, offline: false, confirm: null, editCut: null };
-try { const v = localStorage.getItem('cs.view'); if (v) S.view = v; const p = localStorage.getItem('cs.proj'); if (p) S.cur = p; } catch (e) {}
+try { if (SERVER_MODE) { localStorage.removeItem(LKEY); localStorage.removeItem('cs.view'); localStorage.removeItem('cs.proj'); } else { const v = localStorage.getItem('cs.view'); if (v) S.view = v; const p = localStorage.getItem('cs.proj'); if (p) S.cur = p; } } catch (e) {}
 const views = ['informe', 'avance', 'actividades', 'config'];
 if (location.hash && views.includes(location.hash.slice(1))) S.view = location.hash.slice(1);
 
@@ -769,7 +777,7 @@ function bindConfig() {
   $('#delProj').onclick = () => { S.confirm = 'proj'; render(); };
   $('#bkDown')?.addEventListener('click', backup);
   $('#bkPub')?.addEventListener('click', async () => {
-    try { const r = await fetch('datos.json?v=' + Date.now(), {cache: 'no-store'}); if (!r.ok) throw 0; if (!loadInto(await r.json())) throw 0; S.dirty = false; S.draft = null; lwrite(allData().proyectos); render(); toast('Datos publicados cargados en este dispositivo'); }
+    try { const r = await fetch(DATA_URL + '?v=' + Date.now(), {cache: 'no-store', credentials: 'same-origin'}); if (!r.ok) throw 0; if (!loadInto(await r.json())) throw 0; S.dirty = false; S.draft = null; lwrite(allData().proyectos); render(); toast('Datos publicados cargados en este dispositivo'); }
     catch (x) { toast('No se pudieron leer los datos publicados'); }
   });
   $('#bkFile')?.addEventListener('change', async e => {
@@ -801,23 +809,37 @@ async function commit() {
   if (!S.dirty) { toast('No hay cambios por guardar'); return; } const id = S.cur, p = S.draft;
   S.projects[id] = p; const ok = await save(p, id); if (ok) { S.dirty = false; S.draft = null; } render();
 }
-function go(v) { if (!views.includes(v)) return; S.view = v; S.confirm = null; try { localStorage.setItem('cs.view', v); } catch (e) {} if (location.hash.slice(1) !== v) history.replaceState(null, '', '#' + v); render(); window.scrollTo(0, 0); }
+function go(v) { if (!views.includes(v)) return; S.view = v; S.confirm = null; if (!SERVER_MODE) { try { localStorage.setItem('cs.view', v); } catch (e) {} } if (location.hash.slice(1) !== v) history.replaceState(null, '', '#' + v); render(); window.scrollTo(0, 0); }
 
 /* ---------- eventos globales ---------- */
 document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => go(t.dataset.v)));
 window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (views.includes(v) && v !== S.view) go(v); });
-$('#proj').addEventListener('change', e => { if (S.dirty) { S.dirty = false; S.draft = null; toast('Cambios sin guardar descartados'); } S.cur = e.target.value; S.cutSel = null; S.editCut = null; try { localStorage.setItem('cs.proj', S.cur); } catch (x) {} render(); });
+$('#proj').addEventListener('change', e => { if (S.dirty) { S.dirty = false; S.draft = null; toast('Cambios sin guardar descartados'); } S.cur = e.target.value; S.cutSel = null; S.editCut = null; if (!SERVER_MODE) { try { localStorage.setItem('cs.proj', S.cur); } catch (x) {} } render(); });
 $('#newProjBtn').addEventListener('click', () => { S.newProj = true; render(); });
 let lastNar = innerWidth < 640; addEventListener('resize', () => { const n = innerWidth < 640; if (n !== lastNar) { lastNar = n; const ae = document.activeElement; if (S.view === 'informe' && !(ae && ae.matches && ae.matches('input,textarea'))) render(); } });
 render();
 
 /* ---------- datos ---------- */
+async function fetchPublishedData() {
+  try {
+    const r = await fetch(DATA_URL + '?v=' + Date.now(), {cache: 'no-store', credentials: 'same-origin'});
+    if (r.status === 401 || r.status === 403) { location.replace(location.pathname); return null; }
+    if (!r.ok) throw new Error('Authorized data unavailable');
+    return await r.json();
+  } catch (e) { return null; }
+}
 (async () => {
   const timer = setTimeout(() => { if (S.loading) { S.loading = false; S.offline = true; render(); toast('No se pudo leer el almacenamiento todavía'); } }, 10000);
-  try { db = window.claude ? await window.claude.use?.('db') : null; } catch (e) { db = null; }
+  if (SERVER_MODE) {
+    clearTimeout(timer); local = true; readOnly = true;
+    const pd = await fetchPublishedData();
+    if (!loadInto(pd)) toast('No se pudieron cargar los datos autorizados');
+    S.loading = false; S.offline = !pd; render();
+    return;
+  }  try { db = window.claude ? await window.claude.use?.('db') : null; } catch (e) { db = null; }
   if (!db) {
     clearTimeout(timer); local = true;
-    const pub = async () => { try { const r = await fetch('datos.json?v=' + Date.now(), {cache: 'no-store'}); return r.ok ? await r.json() : null; } catch (e) { return null; } };
+    const pub = async () => { try { const r = await fetch(DATA_URL + '?v=' + Date.now(), {cache: 'no-store', credentials: 'same-origin'}); return r.ok ? await r.json() : null; } catch (e) { return null; } };
     if (wantRO) {
       readOnly = true; let pd = await pub();
       if (pd && onlyProj) { const pr = pd.proyectos || pd; pd = pr[onlyProj] ? {proyectos: {[onlyProj]: pr[onlyProj]}} : null; }
@@ -832,7 +854,6 @@ render();
       if (loadInto(merged)) { if (nuevos) { try { lwrite(allData().proyectos); } catch (e) {} if (Object.keys(mine).length) toast('Se cargaron datos nuevos publicados en el sitio'); } }
     }
     S.loading = false; render();
-    if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
     return;
   }
   try { const u = await window.claude.use('user'); const c = u && await u.can('data.write'); if (c === false) { readOnly = true; render(); } } catch (e) {}
