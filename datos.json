@@ -4,6 +4,7 @@
  "exportado": "2026-12-02T12:28:59Z",
  "proyectos": {
   "carozzi-nos-montaje": {
+   "tenant_id": "CAROZZI",
    "actividades": [
     {
      "fase": "Montaje mecánico",
@@ -752,6 +753,7 @@
    "pm": "Miguel Muñoz F."
   },
   "alsec-llanos-de-cuiba": {
+   "tenant_id": "ALSEC",
    "actividades": [
     {
      "fase": "Ingeniería",
@@ -1669,6 +1671,7 @@
    "unidad": "pts de peso"
   },
   "pem-colun-537": {
+   "tenant_id": "COLUN",
    "actividades": [
     {
      "fase": "Comisionamiento de equipos",
@@ -4303,6 +4306,7 @@
    "unidad": "HH estimadas"
   },
   "bhp-mel-fluor-ptas": {
+   "tenant_id": "BHP",
    "nombre": "2-06-617 BHP MEL Fluor PTAS",
    "cliente": "BHP · Minera Escondida (EPCM Fluor)",
    "contratista": "ECOPRENEUR",
