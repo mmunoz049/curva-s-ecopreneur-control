@@ -253,7 +253,7 @@ const uid = () => Math.random().toString(36).slice(2, 9);
 
 /* ---------- estado ---------- */
 const SERVER_MODE = true;
-const DATA_URL = 'datos';
+const DATA_URL = 'data';
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.getRegistrations().then(registrations => registrations.forEach(registration => {
     const activeScript = registration.active && new URL(registration.active.scriptURL).pathname.toLowerCase();
